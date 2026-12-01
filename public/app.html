@@ -441,8 +441,8 @@
       margin: 0 auto;
       border-radius: 50%;
       box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-      transition: transform 0.1s;
       background: #fff;
+      will-change: transform;
     }
     .ruleta-controles {
       flex: 1;
@@ -522,10 +522,15 @@
       background: #1e3a5f;
       transform: scale(1.02);
     }
+    .ruleta-acciones .btn-action:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
     .ruleta-acciones .btn-action.girar {
       background: #db7245;
     }
-    .ruleta-acciones .btn-action.girar:hover {
+    .ruleta-acciones .btn-action.girar:hover:not(:disabled) {
       background: #c45f32;
     }
     .ruleta-resultado {
@@ -2045,102 +2050,158 @@ function escapeHtml(value) {
   }
 
   // ================================================================
-  // RULETA - Estado y funciones
+  // RULETA - Estado y funciones optimizadas (60/120fps con buffer)
   // ================================================================
   let ruletaNombres = [];
   let ruletaAnguloActual = 0;
   let ruletaGirando = false;
+  let ruletaBufferCanvas = null;
+  let ruletaBufferDirty = true;
+  const RULETA_BASE_SIZE = 500;
 
   const ruletaColors = [
     '#3b82f6', '#ef4444', '#22c55e', '#eab308', '#8b5cf6',
     '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
-    '#06b6d4', '#d946ef', '#10b981', '#f59e0b', '#3b82f6'
+    '#06b6d4', '#d946ef', '#10b981', '#f59e0b', '#0ea5e9'
   ];
 
   function getRuletaColor(index) {
     return ruletaColors[index % ruletaColors.length];
   }
 
-  function drawRuleta() {
-    const canvas = document.getElementById('ruletaCanvas');
-    const ctx = canvas.getContext('2d');
-    const width = canvas.width;
-    const height = canvas.height;
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const radius = Math.min(width, height) / 2 * 0.9;
+  function invalidateRuletaBuffer() {
+    ruletaBufferDirty = true;
+  }
 
-    ctx.clearRect(0, 0, width, height);
+  function buildRuletaBuffer() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const size = RULETA_BASE_SIZE;
+    if (!ruletaBufferCanvas) {
+      ruletaBufferCanvas = document.createElement('canvas');
+    }
+    ruletaBufferCanvas.width = size * dpr;
+    ruletaBufferCanvas.height = size * dpr;
+
+    const bctx = ruletaBufferCanvas.getContext('2d');
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, size, size);
+
+    const centerX = size / 2;
+    const centerY = size / 2;
+    const radius = Math.min(size, size) / 2 * 0.9;
 
     if (ruletaNombres.length === 0) {
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fill();
-      ctx.fillStyle = '#64748b';
-      ctx.font = '20px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('Sin participantes', centerX, centerY);
+      bctx.beginPath();
+      bctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+      bctx.fillStyle = '#e2e8f0';
+      bctx.fill();
+      bctx.fillStyle = '#64748b';
+      bctx.font = '20px Inter, sans-serif';
+      bctx.textAlign = 'center';
+      bctx.textBaseline = 'middle';
+      bctx.fillText('Sin participantes', centerX, centerY);
+      ruletaBufferDirty = false;
       return;
     }
 
     const total = ruletaNombres.length;
     const angleStep = (2 * Math.PI) / total;
+    const fontSize = total <= 10 ? 15 : total <= 20 ? 13 : total <= 35 ? 11 : 9;
+    const maxLen = total <= 16 ? 14 : total <= 30 ? 11 : 9;
 
     for (let i = 0; i < total; i++) {
-      const startAngle = ruletaAnguloActual + i * angleStep;
+      const startAngle = i * angleStep;
       const endAngle = startAngle + angleStep;
       const color = getRuletaColor(i);
 
-      ctx.beginPath();
-      ctx.moveTo(centerX, centerY);
-      ctx.arc(centerX, centerY, radius, startAngle, endAngle);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      bctx.beginPath();
+      bctx.moveTo(centerX, centerY);
+      bctx.arc(centerX, centerY, radius, startAngle, endAngle);
+      bctx.closePath();
+      bctx.fillStyle = color;
+      bctx.fill();
+      bctx.strokeStyle = '#fff';
+      bctx.lineWidth = total > 30 ? 1 : 2;
+      bctx.stroke();
 
-      // Texto
+      // Texto alineado hacia el borde exterior para mayor claridad y rendimiento
       const midAngle = startAngle + angleStep / 2;
-      const textRadius = radius * 0.65;
-      const x = centerX + Math.cos(midAngle) * textRadius;
-      const y = centerY + Math.sin(midAngle) * textRadius;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(midAngle + (midAngle > Math.PI/2 ? Math.PI : 0));
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 14px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const label = ruletaNombres[i].length > 12 ? ruletaNombres[i].substring(0,10)+'…' : ruletaNombres[i];
-      ctx.fillText(label, 0, 0);
-      ctx.restore();
+      bctx.save();
+      bctx.translate(centerX, centerY);
+      bctx.rotate(midAngle);
+      bctx.fillStyle = '#fff';
+      bctx.font = `bold ${fontSize}px Inter, sans-serif`;
+      bctx.textAlign = 'right';
+      bctx.textBaseline = 'middle';
+      const rawName = String(ruletaNombres[i] || '');
+      const label = rawName.length > maxLen ? rawName.substring(0, maxLen - 1) + '…' : rawName;
+      bctx.fillText(label, radius * 0.86, 0);
+      bctx.restore();
     }
 
-    // Centro y flecha
+    ruletaBufferDirty = false;
+  }
+
+  function drawRuleta() {
+    const canvas = document.getElementById('ruletaCanvas');
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const size = RULETA_BASE_SIZE;
+    const targetPx = size * dpr;
+
+    if (canvas.width !== targetPx || canvas.height !== targetPx) {
+      canvas.width = targetPx;
+      canvas.height = targetPx;
+      ruletaBufferDirty = true;
+    }
+
+    if (ruletaBufferDirty || !ruletaBufferCanvas) {
+      buildRuletaBuffer();
+    }
+
+    const ctx = canvas.getContext('2d');
+    const centerX = size / 2;
+    const centerY = size / 2;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    // Dibujar rueda pre-renderizada con rotación por hardware
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    if (ruletaNombres.length > 0) {
+      ctx.rotate(ruletaAnguloActual);
+    }
+    ctx.drawImage(ruletaBufferCanvas, -centerX, -centerY, size, size);
+    ctx.restore();
+
+    if (ruletaNombres.length === 0) return;
+
+    // Centro estático
     ctx.beginPath();
-    ctx.arc(centerX, centerY, 12, 0, 2 * Math.PI);
+    ctx.arc(centerX, centerY, 14, 0, 2 * Math.PI);
     ctx.fillStyle = '#0a2540';
     ctx.fill();
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Flecha superior
+    // Flecha superior estática
     ctx.beginPath();
-    ctx.moveTo(centerX, 20);
-    ctx.lineTo(centerX - 12, 40);
-    ctx.lineTo(centerX + 12, 40);
+    ctx.moveTo(centerX, 34);
+    ctx.lineTo(centerX - 13, 12);
+    ctx.lineTo(centerX + 13, 12);
     ctx.closePath();
     ctx.fillStyle = '#dc2626';
     ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
   function renderRuletaLista() {
     const container = document.getElementById('ruletaLista');
+    if (!container) return;
     if (ruletaNombres.length === 0) {
       container.innerHTML = '<div style="color:#94a3b8; text-align:center; padding:0.5rem;">Sin nombres</div>';
       return;
@@ -2149,7 +2210,7 @@ function escapeHtml(value) {
     ruletaNombres.forEach((nombre, index) => {
       html += `
         <div class="ruleta-item">
-          <span class="nombre">${index+1}. ${nombre}</span>
+          <span class="nombre">${index + 1}. ${escapeHtml(nombre)}</span>
           <button class="btn-remove" data-index="${index}"><i class="fas fa-times"></i></button>
         </div>
       `;
@@ -2157,8 +2218,10 @@ function escapeHtml(value) {
     container.innerHTML = html;
     container.querySelectorAll('.btn-remove').forEach(btn => {
       btn.addEventListener('click', function() {
-        const idx = parseInt(this.dataset.index);
+        if (ruletaGirando) return;
+        const idx = parseInt(this.dataset.index, 10);
         ruletaNombres.splice(idx, 1);
+        invalidateRuletaBuffer();
         renderRuletaLista();
         drawRuleta();
         document.getElementById('ruletaResultado').textContent = '¡Listo para girar!';
@@ -2174,24 +2237,36 @@ function escapeHtml(value) {
     }
 
     ruletaGirando = true;
-    const giros = 8 + Math.random() * 12;
-    const anguloFinal = ruletaAnguloActual + giros * 2 * Math.PI + (Math.random() * 2 * Math.PI);
-    const duracion = 6000 + Math.random() * 3000;
+    const girarBtn = document.getElementById('ruletaGirarBtn');
+    if (girarBtn) {
+      girarBtn.disabled = true;
+      girarBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Girando...';
+    }
+    document.getElementById('ruletaResultado').textContent = '🎲 Girando la ruleta...';
+
+    const anguloInicial = ruletaAnguloActual;
+    const giros = 5 + Math.floor(Math.random() * 3); // 5 a 7 vueltas rápidas y fluidas
+    const anguloFinal = anguloInicial + giros * 2 * Math.PI + (Math.random() * 2 * Math.PI);
+    const duracion = 3200 + Math.random() * 600; // 3.2 - 3.8 segundos
     const inicio = performance.now();
 
     function animar(timestamp) {
       const progreso = Math.min((timestamp - inicio) / duracion, 1);
-      const ease = 1 - Math.pow(1 - progreso, 5);
-      const anguloActual = ruletaAnguloActual + (anguloFinal - ruletaAnguloActual) * ease;
-      ruletaAnguloActual = anguloActual;
+      // Desaceleración suave sin estancamiento al final
+      const ease = 1 - Math.pow(1 - progreso, 4);
+      ruletaAnguloActual = anguloInicial + (anguloFinal - anguloInicial) * ease;
       drawRuleta();
 
       if (progreso < 1) {
         requestAnimationFrame(animar);
       } else {
-        ruletaAnguloActual = anguloFinal;
+        ruletaAnguloActual = ((anguloFinal % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
         drawRuleta();
         ruletaGirando = false;
+        if (girarBtn) {
+          girarBtn.disabled = false;
+          girarBtn.innerHTML = '<i class="fas fa-play"></i> Girar';
+        }
 
         const total = ruletaNombres.length;
         const angleStep = (2 * Math.PI) / total;
@@ -2200,7 +2275,7 @@ function escapeHtml(value) {
         let idx = Math.floor(anguloNormalizado / angleStep) % total;
         if (Math.abs(anguloNormalizado % angleStep - angleStep) < 1e-6) idx = (idx + 1) % total;
         const ganador = ruletaNombres[idx];
-        document.getElementById('ruletaResultado').innerHTML = `🎉 <strong>${ganador}</strong> 🎉`;
+        document.getElementById('ruletaResultado').innerHTML = `🎉 <strong>${escapeHtml(ganador)}</strong> 🎉`;
       }
     }
     requestAnimationFrame(animar);
@@ -2208,11 +2283,13 @@ function escapeHtml(value) {
 
   function initRuleta() {
     document.getElementById('ruletaAddBtn').addEventListener('click', function() {
+      if (ruletaGirando) return;
       const input = document.getElementById('ruletaNombreInput');
       const nombre = input.value.trim();
       if (!nombre) return;
       ruletaNombres.push(nombre);
       input.value = '';
+      invalidateRuletaBuffer();
       renderRuletaLista();
       drawRuleta();
       document.getElementById('ruletaResultado').textContent = '¡Listo para girar!';
@@ -2227,19 +2304,23 @@ function escapeHtml(value) {
     document.getElementById('ruletaGirarBtn').addEventListener('click', girarRuleta);
 
     document.getElementById('ruletaAutoBtn').addEventListener('click', function() {
+      if (ruletaGirando) return;
       const abecedario = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
       ruletaNombres = abecedario;
+      invalidateRuletaBuffer();
       renderRuletaLista();
       drawRuleta();
       document.getElementById('ruletaResultado').textContent = '¡Listo para girar!';
     });
 
     document.getElementById('ruletaCargarUsuariosBtn').addEventListener('click', async function() {
+      if (ruletaGirando) return;
       try {
         const data = await apiCall('/persons');
         if (data.data && data.data.length > 0) {
           const nombres = data.data.map(p => p.nickname || p.firstName || p.id).filter(Boolean);
           ruletaNombres = nombres;
+          invalidateRuletaBuffer();
           renderRuletaLista();
           drawRuleta();
           document.getElementById('ruletaResultado').textContent = `✅ ${nombres.length} usuarios cargados.`;
@@ -2258,6 +2339,7 @@ function escapeHtml(value) {
     });
 
     ruletaNombres = ['Ana', 'Luis', 'María', 'Carlos', 'Sofía'];
+    invalidateRuletaBuffer();
     renderRuletaLista();
     drawRuleta();
     document.getElementById('ruletaResultado').textContent = '¡Listo para girar!';
