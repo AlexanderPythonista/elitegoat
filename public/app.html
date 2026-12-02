@@ -742,7 +742,7 @@
 
     .ruleta-escuadras-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
       gap: 1.1rem;
     }
     .escuadra-card {
@@ -824,7 +824,7 @@
       padding: 0.7rem;
       display: flex;
       flex-direction: column;
-      gap: 0.45rem;
+      gap: 0.5rem;
       min-height: 120px;
       flex: 1;
     }
@@ -843,9 +843,9 @@
     }
     .escuadra-member {
       display: flex;
-      align-items: center;
-      gap: 0.45rem;
-      padding: 0.45rem 0.55rem;
+      flex-direction: column;
+      gap: 0.35rem;
+      padding: 0.55rem 0.65rem;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
@@ -877,43 +877,54 @@
       60% { transform: scale(1.03); }
       100% { transform: scale(1); }
     }
+    .escuadra-member-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+      width: 100%;
+    }
     .escuadra-drag-handle {
       color: #94a3b8;
-      font-size: 0.8rem;
+      font-size: 0.82rem;
       cursor: grab;
-      padding: 0 2px;
+      padding: 2px 2px 0;
       flex-shrink: 0;
     }
     .escuadra-member-index {
-      font-size: 0.75rem;
+      font-size: 0.8rem;
       font-weight: 700;
       color: #64748b;
       min-width: 18px;
+      padding-top: 1px;
+      flex-shrink: 0;
     }
     .escuadra-member-name {
       font-weight: 600;
-      font-size: 0.86rem;
+      font-size: 0.92rem;
+      line-height: 1.3;
       color: #0f172a;
       flex: 1;
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     .escuadra-member-actions {
       display: flex;
       align-items: center;
-      gap: 2px;
-      flex-shrink: 0;
+      justify-content: flex-end;
+      gap: 4px;
+      width: 100%;
+      padding-top: 0.3rem;
+      border-top: 1px dashed #e2e8f0;
     }
     .escuadra-mini-btn {
       background: #fff;
       border: 1px solid #e2e8f0;
       color: #475569;
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       border-radius: 6px;
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -943,10 +954,10 @@
       background: #fff;
       color: #334155;
       border-radius: 6px;
-      font-size: 0.72rem;
-      height: 22px;
-      max-width: 72px;
-      padding: 0 2px;
+      font-size: 0.74rem;
+      height: 24px;
+      max-width: 125px;
+      padding: 0 4px;
       cursor: pointer;
     }
 
@@ -2849,9 +2860,11 @@ function escapeHtml(value) {
           const moveOptions = otherSquads.map(o => `<option value="${o.id}">→ ${escapeHtml(o.name)}</option>`).join('');
           membersHtml += `
             <div class="escuadra-member ${isJustAdded ? 'just-added' : ''}" draggable="true" data-squad-id="${sq.id}" data-member-index="${mIdx}">
-              <span class="escuadra-drag-handle" title="Arrastrar"><i class="fas fa-grip-vertical"></i></span>
-              <span class="escuadra-member-index">${mIdx + 1}.</span>
-              <span class="escuadra-member-name" title="${escapeHtml(member)}">${escapeHtml(member)}</span>
+              <div class="escuadra-member-main">
+                <span class="escuadra-drag-handle" title="Arrastrar"><i class="fas fa-grip-vertical"></i></span>
+                <span class="escuadra-member-index">${mIdx + 1}.</span>
+                <span class="escuadra-member-name" title="${escapeHtml(member)}">${escapeHtml(member)}</span>
+              </div>
               <div class="escuadra-member-actions">
                 <button type="button" class="escuadra-mini-btn" title="Subir" ${mIdx === 0 ? 'disabled' : ''} onclick="moveMemberInSquad('${sq.id}', ${mIdx}, -1)"><i class="fas fa-arrow-up"></i></button>
                 <button type="button" class="escuadra-mini-btn" title="Bajar" ${mIdx === sq.members.length - 1 ? 'disabled' : ''} onclick="moveMemberInSquad('${sq.id}', ${mIdx}, 1)"><i class="fas fa-arrow-down"></i></button>
