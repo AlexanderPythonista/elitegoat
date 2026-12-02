@@ -1780,8 +1780,49 @@ body.top-fullscreen-mode #topAddColumnBtn {
               <button class="btn-action" id="ruletaCargarUsuariosBtn"><i class="fas fa-users"></i> Cargar usuarios</button>
               <button class="btn-action girar" id="ruletaGirarBtn"><i class="fas fa-play"></i> Girar</button>
             </div>
+
+            <label class="ruleta-squad-toggle" id="ruletaSquadToggleLabel" for="ruletaModoEscuadras">
+              <div class="toggle-info">
+                <span class="toggle-title"><i class="fas fa-shield-alt"></i> Modo Escuadras</span>
+                <span class="toggle-sub">Al ganar, borra de la ruleta y asigna a una escuadra</span>
+              </div>
+              <div class="ruleta-switch">
+                <input type="checkbox" id="ruletaModoEscuadras" />
+                <span class="ruleta-switch-slider"></span>
+              </div>
+            </label>
+
             <div class="ruleta-resultado" id="ruletaResultado">¡Listo para girar!</div>
           </div>
+        </div>
+
+        <!-- Cuadros de Escuadras (Arrastrables dentro y entre escuadras) -->
+        <div class="ruleta-escuadras-section" id="ruletaEscuadrasSection">
+          <div class="ruleta-escuadras-header">
+            <div>
+              <div class="ruleta-escuadras-title">
+                <i class="fas fa-users-cog" style="color:#2563eb; font-size:1.15rem;"></i>
+                <h3>Escuadras</h3>
+              </div>
+              <div class="ruleta-escuadras-hint">Arrastra los nombres para moverlos dentro de la misma escuadra o hacia otras escuadras.</div>
+            </div>
+            <div class="ruleta-escuadras-toolbar">
+              <label>
+                Destino:
+                <select id="ruletaDestinoEscuadra">
+                  <option value="auto">Auto (siguiente disponible)</option>
+                </select>
+              </label>
+              <label title="Límite automático antes de pasar a la siguiente escuadra">
+                Máx:
+                <input type="number" id="ruletaMaxEscuadra" value="4" min="1" max="50" />
+              </label>
+              <button type="button" class="btn-squad-tool" id="ruletaAddEscuadraBtn"><i class="fas fa-plus"></i> Nueva escuadra</button>
+              <button type="button" class="btn-squad-tool secondary" id="ruletaCopyEscuadrasBtn"><i class="fas fa-copy"></i> Copiar</button>
+              <button type="button" class="btn-squad-tool danger" id="ruletaClearEscuadrasBtn"><i class="fas fa-trash-alt"></i> Vaciar</button>
+            </div>
+          </div>
+          <div class="ruleta-escuadras-grid" id="ruletaEscuadrasGrid"></div>
         </div>
       </div>
 
@@ -2630,6 +2671,314 @@ function escapeHtml(value) {
     });
   }
 
+  // ================================================================
+  // ESCUADRAS DE LA RULETA (Drag & Drop + Movimiento interno/externo)
+  // ================================================================
+  const squadAccentColors = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+  let ruletaEscuadras = [
+    { id: 'sq-1', name: 'Escuadra 1', color: '#3b82f6', members: [] },
+    { id: 'sq-2', name: 'Escuadra 2', color: '#ef4444', members: [] }
+  ];
+  let ruletaEscuadraCounter = 3;
+  let ruletaDragState = null;
+  let lastAddedSquadMember = null;
+  let lastRuletaWinner = null;
+
+  function createNewEscuadra(customName = null) {
+    const id = `sq-${Date.now()}-${ruletaEscuadraCounter}`;
+    const color = squadAccentColors[(ruletaEscuadraCounter - 1) % squadAccentColors.length];
+    const name = customName || `Escuadra ${ruletaEscuadraCounter}`;
+    ruletaEscuadraCounter++;
+    const sq = { id, name, color, members: [] };
+    ruletaEscuadras.push(sq);
+    renderEscuadras();
+    return sq;
+  }
+
+  function updateEscuadraDestinoSelect() {
+    const select = document.getElementById('ruletaDestinoEscuadra');
+    if (!select) return;
+    const prev = select.value || 'auto';
+    let html = '<option value="auto">Auto (siguiente disponible)</option>';
+    ruletaEscuadras.forEach(sq => {
+      html += `<option value="${sq.id}">${escapeHtml(sq.name)} (${sq.members.length})</option>`;
+    });
+    select.innerHTML = html;
+    if (prev === 'auto' || ruletaEscuadras.some(s => s.id === prev)) {
+      select.value = prev;
+    } else {
+      select.value = 'auto';
+    }
+  }
+
+  function assignWinnerToEscuadra(winnerName) {
+    const destinoSelect = document.getElementById('ruletaDestinoEscuadra');
+    const maxInput = document.getElementById('ruletaMaxEscuadra');
+    const destino = destinoSelect ? destinoSelect.value : 'auto';
+    const maxPerSquad = Math.max(1, parseInt(maxInput ? maxInput.value : '4', 10) || 4);
+
+    let targetSquad = null;
+    if (destino && destino !== 'auto') {
+      targetSquad = ruletaEscuadras.find(s => s.id === destino) || null;
+    }
+    if (!targetSquad) {
+      targetSquad = ruletaEscuadras.find(s => s.members.length < maxPerSquad) || null;
+    }
+    if (!targetSquad) {
+      targetSquad = createNewEscuadra();
+    }
+
+    targetSquad.members.push(winnerName);
+    lastAddedSquadMember = { squadId: targetSquad.id, index: targetSquad.members.length - 1 };
+    renderEscuadras();
+    return targetSquad;
+  }
+
+  function moveMemberInSquad(squadId, index, delta) {
+    const squad = ruletaEscuadras.find(s => s.id === squadId);
+    if (!squad) return;
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= squad.members.length) return;
+    const [item] = squad.members.splice(index, 1);
+    squad.members.splice(targetIdx, 0, item);
+    lastAddedSquadMember = { squadId, index: targetIdx };
+    renderEscuadras();
+  }
+
+  function moveMemberBetweenSquads(fromSquadId, fromIndex, toSquadId, toIndex = null) {
+    const fromSquad = ruletaEscuadras.find(s => s.id === fromSquadId);
+    const toSquad = ruletaEscuadras.find(s => s.id === toSquadId);
+    if (!fromSquad || !toSquad) return;
+    if (fromIndex < 0 || fromIndex >= fromSquad.members.length) return;
+
+    const [moved] = fromSquad.members.splice(fromIndex, 1);
+    let insertAt = toIndex === null ? toSquad.members.length : toIndex;
+    if (fromSquadId === toSquadId && fromIndex < insertAt) {
+      insertAt = Math.max(0, insertAt - 1);
+    }
+    insertAt = Math.max(0, Math.min(insertAt, toSquad.members.length));
+    toSquad.members.splice(insertAt, 0, moved);
+    lastAddedSquadMember = { squadId: toSquadId, index: insertAt };
+    renderEscuadras();
+  }
+
+  function returnMemberToRuleta(squadId, index) {
+    if (ruletaGirando) return;
+    const squad = ruletaEscuadras.find(s => s.id === squadId);
+    if (!squad || index < 0 || index >= squad.members.length) return;
+    const [name] = squad.members.splice(index, 1);
+    ruletaNombres.push(name);
+    invalidateRuletaBuffer();
+    renderRuletaLista();
+    drawRuleta();
+    renderEscuadras();
+    showToast(`${name} volvió a la ruleta`);
+  }
+
+  function removeMemberFromSquad(squadId, index) {
+    const squad = ruletaEscuadras.find(s => s.id === squadId);
+    if (!squad || index < 0 || index >= squad.members.length) return;
+    squad.members.splice(index, 1);
+    renderEscuadras();
+  }
+
+  function deleteEscuadraCard(squadId) {
+    if (ruletaEscuadras.length <= 1) {
+      showToast('Debe quedar al menos una escuadra', 'error');
+      return;
+    }
+    const sq = ruletaEscuadras.find(s => s.id === squadId);
+    if (sq && sq.members.length > 0 && !confirm(`¿Eliminar "${sq.name}"? Sus ${sq.members.length} integrantes se devolverán a la ruleta.`)) {
+      return;
+    }
+    if (sq && sq.members.length > 0) {
+      ruletaNombres.push(...sq.members);
+      invalidateRuletaBuffer();
+      renderRuletaLista();
+      drawRuleta();
+    }
+    ruletaEscuadras = ruletaEscuadras.filter(s => s.id !== squadId);
+    renderEscuadras();
+  }
+
+  function sendWinnerToSquadAndRemove(winnerName, winnerIdx) {
+    if (ruletaGirando) return;
+    let removeIdx = -1;
+    if (typeof winnerIdx === 'number' && ruletaNombres[winnerIdx] === winnerName) {
+      removeIdx = winnerIdx;
+    } else {
+      removeIdx = ruletaNombres.indexOf(winnerName);
+    }
+    if (removeIdx !== -1) {
+      ruletaNombres.splice(removeIdx, 1);
+      invalidateRuletaBuffer();
+      renderRuletaLista();
+      drawRuleta();
+    }
+    const targetSquad = assignWinnerToEscuadra(winnerName);
+    lastRuletaWinner = null;
+    document.getElementById('ruletaResultado').innerHTML = `
+      <div>🎉 <strong>${escapeHtml(winnerName)}</strong> 🎉</div>
+      <div style="font-size:0.82rem; color:#1d4ed8;">Quitado de la ruleta → <strong>${escapeHtml(targetSquad.name)}</strong></div>
+    `;
+  }
+
+  function clearDropIndicators() {
+    document.querySelectorAll('.escuadra-card.drag-over').forEach(el => el.classList.remove('drag-over'));
+    document.querySelectorAll('.escuadra-member.drop-before, .escuadra-member.drop-after').forEach(el => {
+      el.classList.remove('drop-before', 'drop-after');
+    });
+  }
+
+  function renderEscuadras() {
+    updateEscuadraDestinoSelect();
+    const grid = document.getElementById('ruletaEscuadrasGrid');
+    if (!grid) return;
+    const maxPerSquad = Math.max(1, parseInt(document.getElementById('ruletaMaxEscuadra')?.value || '4', 10) || 4);
+
+    let html = '';
+    ruletaEscuadras.forEach(sq => {
+      const isFull = sq.members.length >= maxPerSquad;
+      const otherSquads = ruletaEscuadras.filter(o => o.id !== sq.id);
+      let membersHtml = '';
+      if (sq.members.length === 0) {
+        membersHtml = `<div class="escuadra-empty"><i class="fas fa-arrows-alt" style="margin-bottom:4px; opacity:0.6;"></i>Arrastra integrantes aquí</div>`;
+      } else {
+        sq.members.forEach((member, mIdx) => {
+          const isJustAdded = lastAddedSquadMember && lastAddedSquadMember.squadId === sq.id && lastAddedSquadMember.index === mIdx;
+          const moveOptions = otherSquads.map(o => `<option value="${o.id}">→ ${escapeHtml(o.name)}</option>`).join('');
+          membersHtml += `
+            <div class="escuadra-member ${isJustAdded ? 'just-added' : ''}" draggable="true" data-squad-id="${sq.id}" data-member-index="${mIdx}">
+              <span class="escuadra-drag-handle" title="Arrastrar"><i class="fas fa-grip-vertical"></i></span>
+              <span class="escuadra-member-index">${mIdx + 1}.</span>
+              <span class="escuadra-member-name" title="${escapeHtml(member)}">${escapeHtml(member)}</span>
+              <div class="escuadra-member-actions">
+                <button type="button" class="escuadra-mini-btn" title="Subir" ${mIdx === 0 ? 'disabled' : ''} onclick="moveMemberInSquad('${sq.id}', ${mIdx}, -1)"><i class="fas fa-arrow-up"></i></button>
+                <button type="button" class="escuadra-mini-btn" title="Bajar" ${mIdx === sq.members.length - 1 ? 'disabled' : ''} onclick="moveMemberInSquad('${sq.id}', ${mIdx}, 1)"><i class="fas fa-arrow-down"></i></button>
+                ${otherSquads.length > 0 ? `
+                  <select class="escuadra-move-select" title="Mover a otra escuadra" onchange="if(this.value){ moveMemberBetweenSquads('${sq.id}', ${mIdx}, this.value); }">
+                    <option value="">Mover…</option>
+                    ${moveOptions}
+                  </select>
+                ` : ''}
+                <button type="button" class="escuadra-mini-btn return-btn" title="Devolver a la ruleta" onclick="returnMemberToRuleta('${sq.id}', ${mIdx})"><i class="fas fa-undo"></i></button>
+                <button type="button" class="escuadra-mini-btn remove-btn" title="Quitar" onclick="removeMemberFromSquad('${sq.id}', ${mIdx})"><i class="fas fa-times"></i></button>
+              </div>
+            </div>
+          `;
+        });
+      }
+
+      html += `
+        <div class="escuadra-card" data-squad-id="${sq.id}" style="--squad-color:${sq.color};">
+          <div class="escuadra-card-header">
+            <input type="text" class="escuadra-name-input" value="${escapeHtml(sq.name)}" data-squad-id="${sq.id}" aria-label="Nombre de escuadra" />
+            <div class="escuadra-header-meta">
+              <span class="escuadra-count-badge ${isFull ? 'full' : ''}">${sq.members.length}/${maxPerSquad}</span>
+              <button type="button" class="escuadra-delete-btn" title="Eliminar escuadra" onclick="deleteEscuadraCard('${sq.id}')"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>
+          <div class="escuadra-members" data-squad-id="${sq.id}">
+            ${membersHtml}
+          </div>
+        </div>
+      `;
+    });
+
+    grid.innerHTML = html;
+    lastAddedSquadMember = null;
+
+    // Renombrar escuadra en vivo
+    grid.querySelectorAll('.escuadra-name-input').forEach(inp => {
+      inp.addEventListener('change', function() {
+        const sq = ruletaEscuadras.find(s => s.id === this.dataset.squadId);
+        if (sq) {
+          sq.name = this.value.trim() || sq.name;
+          this.value = sq.name;
+          updateEscuadraDestinoSelect();
+        }
+      });
+    });
+
+    // Drag & Drop dentro de la misma escuadra y entre escuadras
+    grid.querySelectorAll('.escuadra-member').forEach(item => {
+      item.addEventListener('dragstart', function(e) {
+        ruletaDragState = {
+          fromSquadId: this.dataset.squadId,
+          fromIndex: parseInt(this.dataset.memberIndex, 10)
+        };
+        this.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', JSON.stringify(ruletaDragState));
+        }
+      });
+
+      item.addEventListener('dragend', function() {
+        this.classList.remove('dragging');
+        ruletaDragState = null;
+        clearDropIndicators();
+      });
+
+      item.addEventListener('dragover', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!ruletaDragState) return;
+        clearDropIndicators();
+        const card = this.closest('.escuadra-card');
+        if (card) card.classList.add('drag-over');
+        const rect = this.getBoundingClientRect();
+        const isAfter = e.clientY > rect.top + rect.height / 2;
+        this.classList.add(isAfter ? 'drop-after' : 'drop-before');
+      });
+
+      item.addEventListener('drop', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        let drag = ruletaDragState;
+        if (!drag && e.dataTransfer) {
+          try { drag = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (_) {}
+        }
+        clearDropIndicators();
+        if (!drag) return;
+        const rect = this.getBoundingClientRect();
+        const isAfter = e.clientY > rect.top + rect.height / 2;
+        const targetSquadId = this.dataset.squadId;
+        const targetIndex = parseInt(this.dataset.memberIndex, 10) + (isAfter ? 1 : 0);
+        moveMemberBetweenSquads(drag.fromSquadId, drag.fromIndex, targetSquadId, targetIndex);
+      });
+    });
+
+    grid.querySelectorAll('.escuadra-card').forEach(card => {
+      card.addEventListener('dragover', function(e) {
+        e.preventDefault();
+        if (!ruletaDragState) return;
+        document.querySelectorAll('.escuadra-card.drag-over').forEach(el => {
+          if (el !== this) el.classList.remove('drag-over');
+        });
+        this.classList.add('drag-over');
+      });
+
+      card.addEventListener('dragleave', function(e) {
+        if (!this.contains(e.relatedTarget)) {
+          this.classList.remove('drag-over');
+        }
+      });
+
+      card.addEventListener('drop', function(e) {
+        e.preventDefault();
+        let drag = ruletaDragState;
+        if (!drag && e.dataTransfer) {
+          try { drag = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (_) {}
+        }
+        clearDropIndicators();
+        if (!drag) return;
+        const targetSquadId = this.dataset.squadId;
+        moveMemberBetweenSquads(drag.fromSquadId, drag.fromIndex, targetSquadId, null);
+      });
+    });
+  }
+
   function girarRuleta() {
     if (ruletaGirando) return;
     if (ruletaNombres.length === 0) {
@@ -2676,7 +3025,28 @@ function escapeHtml(value) {
         let idx = Math.floor(anguloNormalizado / angleStep) % total;
         if (Math.abs(anguloNormalizado % angleStep - angleStep) < 1e-6) idx = (idx + 1) % total;
         const ganador = ruletaNombres[idx];
-        document.getElementById('ruletaResultado').innerHTML = `🎉 <strong>${escapeHtml(ganador)}</strong> 🎉`;
+
+        const modoEscuadras = document.getElementById('ruletaModoEscuadras')?.checked;
+        if (modoEscuadras) {
+          ruletaNombres.splice(idx, 1);
+          invalidateRuletaBuffer();
+          renderRuletaLista();
+          drawRuleta();
+          const targetSquad = assignWinnerToEscuadra(ganador);
+          lastRuletaWinner = null;
+          document.getElementById('ruletaResultado').innerHTML = `
+            <div>🎉 <strong>${escapeHtml(ganador)}</strong> 🎉</div>
+            <div style="font-size:0.82rem; color:#1d4ed8;">Quitado de la ruleta → <strong>${escapeHtml(targetSquad.name)}</strong></div>
+          `;
+        } else {
+          lastRuletaWinner = { name: ganador, index: idx };
+          document.getElementById('ruletaResultado').innerHTML = `
+            <div>🎉 <strong>${escapeHtml(ganador)}</strong> 🎉</div>
+            <button type="button" class="btn-send-squad-quick" onclick="if(lastRuletaWinner) sendWinnerToSquadAndRemove(lastRuletaWinner.name, lastRuletaWinner.index)">
+              <i class="fas fa-user-plus"></i> Quitar y enviar a escuadra
+            </button>
+          `;
+        }
       }
     }
     requestAnimationFrame(animar);
@@ -2733,6 +3103,38 @@ function escapeHtml(value) {
       }
     });
 
+    const modoCheck = document.getElementById('ruletaModoEscuadras');
+    const toggleLabel = document.getElementById('ruletaSquadToggleLabel');
+    if (modoCheck && toggleLabel) {
+      modoCheck.addEventListener('change', () => {
+        toggleLabel.classList.toggle('active', modoCheck.checked);
+      });
+    }
+
+    document.getElementById('ruletaMaxEscuadra')?.addEventListener('change', () => renderEscuadras());
+    document.getElementById('ruletaAddEscuadraBtn')?.addEventListener('click', () => {
+      createNewEscuadra();
+    });
+    document.getElementById('ruletaCopyEscuadrasBtn')?.addEventListener('click', () => {
+      const text = ruletaEscuadras.map(sq => {
+        const list = sq.members.length ? sq.members.map((m, i) => `  ${i + 1}. ${m}`).join('\n') : '  (Vacía)';
+        return `${sq.name}:\n${list}`;
+      }).join('\n\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('Escuadras copiadas al portapapeles')).catch(() => prompt('Copia las escuadras:', text));
+      } else {
+        prompt('Copia las escuadras:', text);
+      }
+    });
+    document.getElementById('ruletaClearEscuadrasBtn')?.addEventListener('click', () => {
+      const hasMembers = ruletaEscuadras.some(s => s.members.length > 0);
+      if (!hasMembers) return;
+      if (!confirm('¿Vaciar los integrantes de todas las escuadras?')) return;
+      ruletaEscuadras.forEach(s => { s.members = []; });
+      renderEscuadras();
+      showToast('Escuadras vaciadas');
+    });
+
     let resizeTimeout;
     window.addEventListener('resize', function() {
       clearTimeout(resizeTimeout);
@@ -2743,6 +3145,7 @@ function escapeHtml(value) {
     invalidateRuletaBuffer();
     renderRuletaLista();
     drawRuleta();
+    renderEscuadras();
     document.getElementById('ruletaResultado').textContent = '¡Listo para girar!';
   }
 
